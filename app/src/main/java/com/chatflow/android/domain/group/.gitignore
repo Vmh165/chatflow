@@ -1,0 +1,35 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+
+# Signing keys
+*.jks
+*.keystore
+
+# Secrets
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Node.js
+node_modules/
+coverage/
+
+# Database backups
+*.dump
+*.sql
+*.backup
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

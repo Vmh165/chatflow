@@ -1,0 +1,39 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+/build/
+/app/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+google-services.json
+firebase-debug.log
+firestore-debug.log
+*.jks
+*.keystore
+keystore.properties
+
+.tmp/
+.kotlin/
+
+
+_backups/
+
+# Unit tests
+/app/src/test/
+
+# Internal development reports
+/ADB_REPAIR_REPORT.md
+/ANDROID_BUG_AUDIT_REPORT.md
+/ANDROID_FINAL_INTEGRATION_AUDIT.md
+/ANDROID_FULL_IMPLEMENTATION_REPORT.md
+/CHATFLOW_HANDOFF.md
+/GROUP_MANAGEMENT_IMPLEMENTATION_REPORT.md
+
+# Legacy Firebase audit documents
+/docs/BACKEND_PRIVILEGED_ACCESS_AUDIT.md
+/docs/FIRESTORE_FRIENDSHIP_INTEGRITY_AUDIT.md
+/docs/FIRESTORE_SECURITY_AUDIT.md
+
+/docs/G11_BACKEND_AUTH.md
