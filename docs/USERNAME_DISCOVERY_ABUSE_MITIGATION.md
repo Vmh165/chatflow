@@ -1,5 +1,7 @@
 # Username Discovery Abuse Mitigation Design
 
+> **Historical Pre-Migration Document (2026-10-31):** This design note evaluated lookup abuse controls during the earlier Firebase/Firestore prototype phase, prior to adopting the custom Node.js + Express + PostgreSQL + Socket.IO backend. Retained for architectural decision context; see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for the current Android implementation.
+
 **Date:** 2026-10-31 (Asia/Saigon)  
 **Scope:** Architecture/design review only. No code, Rules, schema, IAM or Firebase configuration changes. No Emulator or Production access.
 

@@ -10,9 +10,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import com.chatflow.android.domain.auth.ChatUser
+import com.chatflow.android.domain.chat.CallLog
+import com.chatflow.android.domain.chat.CallLogRepository
+import com.chatflow.android.domain.chat.CallLogSyncEvent
+import com.chatflow.android.domain.chat.CallLogTimelineMerger
 import com.chatflow.android.domain.chat.ChatMessage
 import com.chatflow.android.domain.chat.Conversation
 import com.chatflow.android.domain.chat.ConversationRepository
+import com.chatflow.android.domain.chat.MessageType
 import com.chatflow.android.data.backend.BackendConversationRepository
 import com.chatflow.android.data.backend.BackendGroupRepository
 import com.chatflow.android.domain.social.PublicProfile
@@ -59,14 +64,20 @@ class ChatViewModel(
     private val socialRepository: SocialRepository,
     private val parentScopeOverride: CoroutineScope? = null,
     private val groupRepository: BackendGroupRepository? = null,
+    private val callLogRepository: CallLogRepository? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatUiState())
     val state = _state.asStateFlow()
     private var accountJob: Job? = null
     private var accountScope: CoroutineScope? = null
     private var messagesJob: Job? = null
+    private var callLogsJob: Job? = null
     private var typingJob: Job? = null
     private var conversationsJob: Job? = null
+    private var cachedRegularMessages: List<ChatMessage> = emptyList()
+    private var cachedCallLogs: List<CallLog> = emptyList()
+    private var callLogNextCursor: String? = null
+    private var canLoadMoreCallLogs: Boolean = false
 
     fun startListening() {
         if (accountJob?.isActive == true) return
@@ -90,7 +101,12 @@ class ChatViewModel(
         accountScope = null
         conversationsJob = null
         messagesJob = null
+        callLogsJob = null
         typingJob = null
+        cachedRegularMessages = emptyList()
+        cachedCallLogs = emptyList()
+        callLogNextCursor = null
+        canLoadMoreCallLogs = false
         _state.value = ChatUiState(loading = false)
     }
 
@@ -160,13 +176,21 @@ class ChatViewModel(
         scope: CoroutineScope,
     ) {
         if (activeAccountScope() !== scope) return
+        val resolvedPeer = peer ?: if (!isGroup) {
+            _state.value.conversations.firstOrNull { it.first.id == id }?.second
+        } else null
         messagesJob?.cancel()
+        callLogsJob?.cancel()
         typingJob?.cancel()
+        cachedRegularMessages = emptyList()
+        cachedCallLogs = emptyList()
+        callLogNextCursor = null
+        canLoadMoreCallLogs = false
         _state.value = _state.value.copy(
             currentConversationId = id,
-            currentConversationTitle = title ?: peer?.displayName ?: peer?.username,
+            currentConversationTitle = title ?: resolvedPeer?.displayName ?: resolvedPeer?.username,
             isCurrentConversationGroup = isGroup,
-            currentPeer = peer,
+            currentPeer = resolvedPeer,
             messages = emptyList(),
             loading = true,
             error = null,
@@ -216,7 +240,44 @@ class ChatViewModel(
                     }
                 } else rawMessages
 
-                _state.value = _state.value.copy(messages = messages, loading = false, messageLoadError = null)
+                cachedRegularMessages = messages
+                val merged = CallLogTimelineMerger.mergeIntoTimeline(cachedRegularMessages, cachedCallLogs)
+                _state.value = _state.value.copy(messages = merged, loading = false, messageLoadError = null)
+            }
+        }
+
+        // Load initial Call Logs (if backend REST endpoint is enabled) and observe realtime Socket.IO events
+        if (callLogRepository != null) {
+            if (callLogRepository.isBackendEndpointEnabled) {
+                scope.launch {
+                    val page = tryOrElsePropagatingCancellation({
+                        callLogRepository.getCallLogs(id, limit = 30, beforeCursor = null)
+                    }) { null }
+                    if (page != null && _state.value.currentConversationId == id) {
+                        cachedCallLogs = CallLogTimelineMerger.dedupeByCallId(cachedCallLogs, page.items)
+                        callLogNextCursor = page.nextCursor
+                        canLoadMoreCallLogs = page.hasMore
+                        val merged = CallLogTimelineMerger.mergeIntoTimeline(cachedRegularMessages, cachedCallLogs)
+                        _state.value = _state.value.copy(messages = merged)
+                    }
+                }
+            }
+            callLogsJob = scope.launch {
+                callLogRepository.observeCallLogEvents(id).catch {
+                    // Keep chat functional even if call-log socket stream is unavailable
+                }.collect { event ->
+                    if (_state.value.currentConversationId != id) return@collect
+                    when (event) {
+                        is CallLogSyncEvent.Upserted -> {
+                            cachedCallLogs = CallLogTimelineMerger.dedupeByCallId(
+                                cachedCallLogs,
+                                listOf(event.callLog),
+                            )
+                            val merged = CallLogTimelineMerger.mergeIntoTimeline(cachedRegularMessages, cachedCallLogs)
+                            _state.value = _state.value.copy(messages = merged)
+                        }
+                    }
+                }
             }
         }
 
@@ -230,7 +291,12 @@ class ChatViewModel(
 
     fun closeConversation() {
         messagesJob?.cancel()
+        callLogsJob?.cancel()
         typingJob?.cancel()
+        cachedRegularMessages = emptyList()
+        cachedCallLogs = emptyList()
+        callLogNextCursor = null
+        canLoadMoreCallLogs = false
         _state.value = _state.value.copy(
             currentConversationId = null,
             currentConversationTitle = null,
@@ -340,21 +406,47 @@ class ChatViewModel(
         val id = _state.value.currentConversationId ?: return
         val scope = activeAccountScope() ?: return
         if (_state.value.isLoadingMore || !_state.value.canLoadMore) return
-        val oldestMessage = _state.value.messages.firstOrNull() ?: return
+        val oldestRegular = cachedRegularMessages.firstOrNull()
+            ?: _state.value.messages.firstOrNull { it.messageType != MessageType.CALL_LOG }
+        if (oldestRegular == null && !canLoadMoreCallLogs) return
 
         scope.launch {
             _state.value = _state.value.copy(isLoadingMore = true)
             try {
-                val older = conversationsRepository.loadMoreMessages(id, beforeMessageId = oldestMessage.id, limit = 30)
-                if (older.isEmpty()) {
+                val olderRegular = if (oldestRegular != null) {
+                    conversationsRepository.loadMoreMessages(id, beforeMessageId = oldestRegular.id, limit = 30)
+                } else {
+                    emptyList()
+                }
+                val existingIds = cachedRegularMessages.map { it.id }.toSet()
+                val newUniqueRegular = olderRegular.filter { it.id !in existingIds }
+                if (newUniqueRegular.isNotEmpty()) {
+                    cachedRegularMessages = newUniqueRegular + cachedRegularMessages
+                }
+
+                var newCallLogsAdded = false
+                if (callLogRepository != null && callLogRepository.isBackendEndpointEnabled && canLoadMoreCallLogs) {
+                    val callPage = tryOrElsePropagatingCancellation({
+                        callLogRepository.getCallLogs(id, limit = 30, beforeCursor = callLogNextCursor)
+                    }) { null }
+                    if (callPage != null) {
+                        val prevCount = cachedCallLogs.size
+                        cachedCallLogs = CallLogTimelineMerger.dedupeByCallId(cachedCallLogs, callPage.items)
+                        callLogNextCursor = callPage.nextCursor
+                        canLoadMoreCallLogs = callPage.hasMore
+                        newCallLogsAdded = cachedCallLogs.size > prevCount
+                    }
+                }
+
+                val hasMore = newUniqueRegular.isNotEmpty() || canLoadMoreCallLogs
+                if (!hasMore && !newCallLogsAdded && newUniqueRegular.isEmpty()) {
                     _state.value = _state.value.copy(isLoadingMore = false, canLoadMore = false)
                 } else {
-                    val existingIds = _state.value.messages.map { it.id }.toSet()
-                    val newUnique = older.filter { it.id !in existingIds }
+                    val merged = CallLogTimelineMerger.mergeIntoTimeline(cachedRegularMessages, cachedCallLogs)
                     _state.value = _state.value.copy(
-                        messages = newUnique + _state.value.messages,
+                        messages = merged,
                         isLoadingMore = false,
-                        canLoadMore = newUnique.isNotEmpty(),
+                        canLoadMore = hasMore,
                     )
                 }
             } catch (failure: Exception) {
@@ -509,10 +601,17 @@ class ChatViewModel(
             conversations: ConversationRepository,
             social: SocialRepository,
             groupRepository: BackendGroupRepository? = null,
+            callLogRepository: CallLogRepository? = null,
         ) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ChatViewModel(user, conversations, social, groupRepository = groupRepository) as T
+                ChatViewModel(
+                    user = user,
+                    conversationsRepository = conversations,
+                    socialRepository = social,
+                    groupRepository = groupRepository,
+                    callLogRepository = callLogRepository,
+                ) as T
         }
     }
 }

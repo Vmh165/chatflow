@@ -49,9 +49,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.chatflow.android.ui.components.ChatFlowAvatarWithUrl
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 
 @Composable
 fun CallDialog(
@@ -64,6 +67,10 @@ fun CallDialog(
     onToggleVideo: () -> Unit,
     onSwitchCamera: () -> Unit,
     onDismiss: () -> Unit,
+    remoteVideoTrack: VideoTrack? = null,
+    localVideoTrack: VideoTrack? = null,
+    onBindRenderer: (SurfaceViewRenderer, VideoTrack?, Boolean) -> Unit = { _, _, _ -> },
+    onUnbindRenderer: (SurfaceViewRenderer, VideoTrack?) -> Unit = { _, _ -> },
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -109,7 +116,11 @@ fun CallDialog(
                         onToggleMute = onToggleMute,
                         onToggleSpeaker = onToggleSpeaker,
                         onToggleVideo = onToggleVideo,
-                        onSwitchCamera = onSwitchCamera
+                        onSwitchCamera = onSwitchCamera,
+                        remoteVideoTrack = remoteVideoTrack,
+                        localVideoTrack = localVideoTrack,
+                        onBindRenderer = onBindRenderer,
+                        onUnbindRenderer = onUnbindRenderer,
                     )
                 }
                 CallState.ENDED -> {
@@ -360,6 +371,10 @@ private fun InCallActiveView(
     onToggleSpeaker: () -> Unit,
     onToggleVideo: () -> Unit,
     onSwitchCamera: () -> Unit,
+    remoteVideoTrack: VideoTrack? = null,
+    localVideoTrack: VideoTrack? = null,
+    onBindRenderer: (SurfaceViewRenderer, VideoTrack?, Boolean) -> Unit = { _, _, _ -> },
+    onUnbindRenderer: (SurfaceViewRenderer, VideoTrack?) -> Unit = { _, _ -> },
 ) {
     val durationText = String.format(
         "%02d:%02d",
@@ -395,7 +410,7 @@ private fun InCallActiveView(
         }
 
         // Center visual representation (Audio avatar vs Video preview)
-        if (session.callType == CallType.VIDEO && session.isVideoEnabled) {
+        if (session.callType == CallType.VIDEO) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -406,23 +421,56 @@ private fun InCallActiveView(
                     .border(1.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(16.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ChatFlowAvatarWithUrl(
-                        avatarUrl = session.peerAvatarUrl,
-                        label = session.peerName,
-                        size = 90.dp
+                if (remoteVideoTrack != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            SurfaceViewRenderer(ctx).also { renderer ->
+                                onBindRenderer(renderer, remoteVideoTrack, false)
+                            }
+                        },
+                        onRelease = { renderer ->
+                            onUnbindRenderer(renderer, remoteVideoTrack)
+                        },
+                        modifier = Modifier.fillMaxSize()
                     )
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        "Luồng video đang mở",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.7f)
-                    )
-                    Text(
-                        if (session.isFrontCamera) "Camera trước" else "Camera sau",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.5f)
-                    )
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ChatFlowAvatarWithUrl(
+                            avatarUrl = session.peerAvatarUrl,
+                            label = session.peerName,
+                            size = 90.dp
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            if (session.isVideoEnabled) "Đang chờ luồng video đối phương..." else "Camera đang tắt",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                }
+
+                if (localVideoTrack != null && session.isVideoEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(12.dp)
+                            .size(width = 104.dp, height = 148.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    ) {
+                        AndroidView(
+                            factory = { ctx ->
+                                SurfaceViewRenderer(ctx).apply {
+                                    setZOrderMediaOverlay(true)
+                                    onBindRenderer(this, localVideoTrack, session.isFrontCamera)
+                                }
+                            },
+                            onRelease = { renderer ->
+                                onUnbindRenderer(renderer, localVideoTrack)
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         } else {

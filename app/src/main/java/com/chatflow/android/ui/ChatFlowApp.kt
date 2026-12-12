@@ -14,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.chatflow.android.BuildConfig
 import com.chatflow.android.ChatFlowApplication
+import com.chatflow.android.data.backend.BackendCallLogRepository
 import com.chatflow.android.data.backend.BackendConversationRepository
 import com.chatflow.android.data.backend.BackendSessionStore
 import com.chatflow.android.domain.auth.AuthRepository
@@ -80,22 +81,25 @@ private fun AuthenticatedApp(application: ChatFlowApplication, repository: AuthR
     // Instantiated at this level so incoming calls are received regardless of
     // which screen (chat, friends, notifications, profile) the user is on.
     val context = LocalContext.current
-    val callViewModel: CallViewModel = remember(user.uid) {
-        val sessions = BackendSessionStore(context.applicationContext)
-        CallViewModel(context.applicationContext) {
-            val token = sessions.accessToken()
-            if (token.isNullOrBlank()) null else runCatching {
-                IO.socket(
-                    BuildConfig.CHATFLOW_API_BASE_URL,
-                    IO.Options.builder()
-                        .setAuth(mapOf("token" to token))
-                        .setReconnection(true)
-                        .build(),
-                )
-            }.getOrNull()
-        }
+    val callSocket = remember(user.uid) {
+        val token = BackendSessionStore(context.applicationContext).accessToken()
+        if (token.isNullOrBlank()) null else runCatching {
+            IO.socket(
+                BuildConfig.CHATFLOW_API_BASE_URL,
+                IO.Options.builder()
+                    .setAuth(mapOf("token" to token))
+                    .setReconnection(true)
+                    .setForceNew(true)
+                    .build(),
+            )
+        }.getOrNull()
     }
+    val callViewModel: CallViewModel = viewModel(
+        key = "backend-call-${user.uid}",
+        factory = CallViewModel.factory(context.applicationContext) { callSocket },
+    )
     val callSession by callViewModel.callSession.collectAsStateWithLifecycle()
+    val remoteVideoTrack by callViewModel.remoteVideoTrack.collectAsStateWithLifecycle()
 
     val notificationRepository = remember(user.uid) { application.backendNotificationRepository }
     val notificationViewModel: BackendNotificationViewModel = viewModel(
@@ -121,19 +125,34 @@ private fun AuthenticatedApp(application: ChatFlowApplication, repository: AuthR
     val groupRepository = remember(user.uid) { application.backendGroupRepository }
 
     val chatRepository = remember(user.uid) { application.conversationRepository as BackendConversationRepository }
+    val callLogRepository = remember(user.uid, chatRepository) {
+        BackendCallLogRepository(
+            context = application.applicationContext,
+            sharedSocketProvider = { chatRepository.sharedSocket() },
+            isBackendEndpointEnabled = false,
+        )
+    }
     val chatSocialAdapter = remember(user.uid) { application.socialRepository }
     val chatViewModel: ChatViewModel = viewModel(
         key = "backend-chat-${user.uid}",
-        factory = ChatViewModel.factory(user, chatRepository, chatSocialAdapter, groupRepository),
+        factory = ChatViewModel.factory(
+            user = user,
+            conversations = chatRepository,
+            social = chatSocialAdapter,
+            groupRepository = groupRepository,
+            callLogRepository = callLogRepository,
+        ),
     )
     val chatState by chatViewModel.state.collectAsStateWithLifecycle()
 
-    DisposableEffect(user.uid, profileViewModel, notificationViewModel) {
+    DisposableEffect(user.uid, profileViewModel, notificationViewModel, callViewModel) {
+        callViewModel.startSignaling()
         notificationViewModel.start()
         profileViewModel.start()
         backendSocialViewModel.start()
         chatViewModel.startListening()
         onDispose {
+            callViewModel.stopSignaling()
             notificationViewModel.stop()
             notificationRepository.close()
             profileViewModel.stop()
@@ -284,6 +303,10 @@ private fun AuthenticatedApp(application: ChatFlowApplication, repository: AuthR
                 onToggleVideo = { callViewModel.toggleVideo() },
                 onSwitchCamera = { callViewModel.switchCamera() },
                 onDismiss = { callViewModel.dismissCallDialog() },
+                remoteVideoTrack = remoteVideoTrack,
+                localVideoTrack = callViewModel.localVideoTrack(),
+                onBindRenderer = callViewModel::bindRenderer,
+                onUnbindRenderer = callViewModel::unbindRenderer,
             )
         }
     }

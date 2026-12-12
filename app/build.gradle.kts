@@ -1,7 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.isFile) {
+        localPropertiesFile.inputStream().use(::load)
+    }
+}
+val chatflowApiBaseUrl = providers.gradleProperty("CHATFLOW_API_BASE_URL")
+    .orElse(providers.environmentVariable("CHATFLOW_API_BASE_URL"))
+    .orElse(localProperties.getProperty("CHATFLOW_API_BASE_URL") ?: "http://example.com/")
+    .get()
 
 android {
     namespace = "com.chatflow.android"
@@ -13,7 +26,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "CHATFLOW_API_BASE_URL", "\"${providers.gradleProperty("CHATFLOW_API_BASE_URL").orElse("http://example.com/").get()}\"")
+        buildConfigField("String", "CHATFLOW_API_BASE_URL", "\"$chatflowApiBaseUrl\"")
     }
 
     buildFeatures {
@@ -23,7 +36,7 @@ android {
 
     buildTypes {
         getByName("debug") {
-            buildConfigField("String", "CHATFLOW_API_BASE_URL", "\"${providers.gradleProperty("CHATFLOW_API_BASE_URL").orElse("http://example.com/").get()}\"")
+            buildConfigField("String", "CHATFLOW_API_BASE_URL", "\"$chatflowApiBaseUrl\"")
             buildConfigField("boolean", "CHATFLOW_UI_DEMO_MODE", "false")
             manifestPlaceholders["allowCleartextTraffic"] = "true"
         }
@@ -58,6 +71,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.socket:socket.io-client:2.1.1")
+    implementation("io.github.webrtc-sdk:android:125.6422.07")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.17")

@@ -85,6 +85,7 @@ import com.chatflow.android.BuildConfig
 import com.chatflow.android.data.backend.BackendApiClient
 import com.chatflow.android.data.backend.BackendSessionStore
 import com.chatflow.android.domain.chat.ChatMessage
+import com.chatflow.android.domain.chat.MessageType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -186,12 +187,16 @@ fun ChatScreen(
         val cameraGranted = permissions[android.Manifest.permission.CAMERA] == true
         val type = pendingCallType ?: CallType.AUDIO
         if (audioGranted && (type == CallType.AUDIO || cameraGranted)) {
-            val peerUid = state.currentPeer?.uid ?: state.currentConversationId.orEmpty()
-            val calleeName = state.currentConversationTitle
-                ?: state.currentPeer?.displayName?.ifBlank { null }
-                ?: state.currentPeer?.username?.ifBlank { null }
-                ?: "Người dùng"
-            onStartCall?.invoke(peerUid, calleeName, state.currentPeer?.avatarUrl, type)
+            val peerUid = state.currentPeer?.uid.orEmpty()
+            if (state.isCurrentConversationGroup || peerUid.isBlank()) {
+                activeNotice = "Chỉ hỗ trợ gọi trực tiếp 1-1."
+            } else {
+                val calleeName = state.currentConversationTitle
+                    ?: state.currentPeer?.displayName?.ifBlank { null }
+                    ?: state.currentPeer?.username?.ifBlank { null }
+                    ?: "Người dùng"
+                onStartCall?.invoke(peerUid, calleeName, state.currentPeer?.avatarUrl, type)
+            }
         } else {
             activeNotice = "Ứng dụng cần quyền Microphone & Camera để thực hiện cuộc gọi."
         }
@@ -305,31 +310,32 @@ fun ChatScreen(
                                 tint = MaterialTheme.colorScheme.onBackground
                             )
                         }
-                    }
-                    IconButton(onClick = {
-                        pendingCallType = CallType.AUDIO
-                        callPermissionLauncher.launch(arrayOf(android.Manifest.permission.RECORD_AUDIO))
-                    }) {
-                        Icon(
-                            Icons.Outlined.Call,
-                            contentDescription = "Gọi thoại",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(onClick = {
-                        pendingCallType = CallType.VIDEO
-                        callPermissionLauncher.launch(
-                            arrayOf(
-                                android.Manifest.permission.RECORD_AUDIO,
-                                android.Manifest.permission.CAMERA
+                    } else if (state.currentPeer != null) {
+                        IconButton(onClick = {
+                            pendingCallType = CallType.AUDIO
+                            callPermissionLauncher.launch(arrayOf(android.Manifest.permission.RECORD_AUDIO))
+                        }) {
+                            Icon(
+                                Icons.Outlined.Call,
+                                contentDescription = "Gọi thoại",
+                                tint = MaterialTheme.colorScheme.primary
                             )
-                        )
-                    }) {
-                        Icon(
-                            Icons.Outlined.Videocam,
-                            contentDescription = "Gọi video",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                        }
+                        IconButton(onClick = {
+                            pendingCallType = CallType.VIDEO
+                            callPermissionLauncher.launch(
+                                arrayOf(
+                                    android.Manifest.permission.RECORD_AUDIO,
+                                    android.Manifest.permission.CAMERA
+                                )
+                            )
+                        }) {
+                            Icon(
+                                Icons.Outlined.Videocam,
+                                contentDescription = "Gọi video",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -461,8 +467,19 @@ fun ChatScreen(
                         }
 
                         itemsIndexed(state.messages, key = { _, item -> item.id }) { index, message ->
+                            val callLog = message.callLog
+                            if (message.messageType == MessageType.CALL_LOG && callLog != null) {
+                                SystemCallLogMessage(
+                                    callLog = callLog,
+                                    currentUserId = currentUid,
+                                    isGroup = state.isCurrentConversationGroup,
+                                )
+                                return@itemsIndexed
+                            }
+
                             val outgoing = message.senderId == currentUid
-                            val previousSender = state.messages.getOrNull(index - 1)?.senderId
+                            val previousMsg = state.messages.getOrNull(index - 1)
+                            val previousSender = if (previousMsg?.messageType == MessageType.CALL_LOG) null else previousMsg?.senderId
                             val continuesGroup = previousSender == message.senderId
 
                             Row(

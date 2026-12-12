@@ -72,7 +72,8 @@ open class BackendNotificationRepository internal constructor(
 
     /**
      * Contract: PATCH /api/notifications/:id/read
-     * NOTE: Backend does NOT support /read-all. Never call read-all.
+     * The backend has a /read-all route, but this repository currently exposes only
+     * the per-notification operation and does not call that route.
      */
     open suspend fun markAsRead(notificationId: String): Int? = withContext(Dispatchers.IO) {
         require(notificationId.isNotBlank()) { "Notification ID must not be blank." }

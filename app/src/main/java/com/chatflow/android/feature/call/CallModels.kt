@@ -31,6 +31,7 @@ data class CallSession(
     val peerAvatarUrl: String? = null,
     val callType: CallType = CallType.AUDIO,
     val state: CallState = CallState.IDLE,
+    val isCaller: Boolean = false,
     val durationSeconds: Long = 0L,
     val isMuted: Boolean = false,
     val isSpeakerOn: Boolean = (callType == CallType.VIDEO),
@@ -67,6 +68,9 @@ object WebRtcSignalingEvents {
     const val EMIT_CALL_ANSWER      = "call_answer"
     const val EMIT_ICE_CANDIDATE    = "call_ice_candidate"
     const val EMIT_CALL_END         = "call_end"
+    const val EMIT_CALL_HEARTBEAT   = "call_heartbeat"
+    const val EMIT_CALL_RESUME      = "call_resume"
+    const val EMIT_ICE_RESTART_REQUEST = "call_ice_restart_request"
 
     // Server → Client (listen)
     const val ON_CALL_INCOMING              = "call_incoming"
@@ -79,6 +83,7 @@ object WebRtcSignalingEvents {
     const val ON_CALL_TIMEOUT               = "call_timeout"
     const val ON_CALL_MISSED                = "call_missed"
     const val ON_CALL_HANDLED_ELSEWHERE     = "call_handled_elsewhere"
+    const val ON_ICE_RESTART_REQUESTED      = "call_ice_restart_requested"
 
     // Legacy aliases (kept for backward compat — to remove after Ubuntu contract confirmed)
     @Deprecated("Use EMIT_CALL_OFFER", ReplaceWith("EMIT_CALL_OFFER"))

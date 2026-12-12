@@ -1,5 +1,7 @@
 # Public Profile Privacy Audit
 
+> **Historical Pre-Migration Document (2026-10-31):** This audit covers the earlier Firebase/Firestore prototype phase before ChatFlow migrated to its custom Node.js + Express + PostgreSQL + Socket.IO backend. Retained for engineering and privacy-design reference; see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for the current Android implementation.
+
 **Date:** 2026-10-31 (Asia/Saigon)  
 **Scope:** Read-only review of Firestore Rules, profile schema, repositories, ViewModels, UI and existing tests. No Emulator was started; no Production access or data change occurred.
 

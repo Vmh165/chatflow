@@ -1,5 +1,7 @@
 # ChatFlow friend flow audit
 
+> **Historical Pre-Migration Document (2026-10-31):** This audit reviewed `SocialViewModel` and the earlier Firebase/Firestore prototype before ChatFlow migrated to its custom Node.js + Express + PostgreSQL + Socket.IO backend. Retained for engineering reference on ViewModel state/race-condition analysis; see [`ARCHITECTURE.md`](ARCHITECTURE.md) and [`PROJECT_STATUS.md`](PROJECT_STATUS.md) for the current Android implementation.
+
 **Audit type:** source, test, UI, and local Firestore Rules review (read-only)  
 **Date:** 2026-10-31  
 **Runtime verification:** none performed for this audit. Existing results supplied by the project history are identified as historical evidence; this report does not claim current Production behavior.

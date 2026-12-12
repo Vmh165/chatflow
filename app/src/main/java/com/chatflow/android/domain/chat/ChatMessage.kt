@@ -1,5 +1,11 @@
 package com.chatflow.android.domain.chat
 
+enum class MessageType {
+    TEXT,
+    CALL_LOG,
+    SYSTEM,
+}
+
 data class ChatMessage(
     val id: String,
     val senderId: String,
@@ -18,4 +24,6 @@ data class ChatMessage(
     val senderAvatarUrl: String? = null,
     val attachmentType: String? = null,
     val attachmentSize: Long? = null,
+    val messageType: MessageType = MessageType.TEXT,
+    val callLog: CallLog? = null,
 )

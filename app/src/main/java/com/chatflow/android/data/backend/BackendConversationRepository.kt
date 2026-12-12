@@ -5,6 +5,7 @@ import com.chatflow.android.BuildConfig
 import com.chatflow.android.domain.chat.ChatMessage
 import com.chatflow.android.domain.chat.Conversation
 import com.chatflow.android.domain.chat.ConversationRepository
+import com.chatflow.android.domain.chat.MessageType
 import io.socket.client.IO
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
@@ -44,6 +45,8 @@ class BackendConversationRepository internal constructor(
             }.getOrNull()
         },
     )
+
+    fun sharedSocket(): Socket? = activeSocket()
 
     override fun observeConversations(userId: String): Flow<List<Conversation>> = callbackFlow {
         val socket = activeSocket()
@@ -509,8 +512,24 @@ class BackendConversationRepository internal constructor(
             ?: optString("senderName").takeIf(String::isNotBlank)
         val senderAvatar = senderObj?.optString("avatarUrl").takeIf { !it.isNullOrBlank() && it != "null" }
 
+        val rawType = optString("messageType").takeIf { it.isNotBlank() && it != "null" }
+            ?: optString("type").takeIf { it.isNotBlank() && it != "null" }
+        val callLogObj = optJSONObject("callLog")
+        val parsedCallLog = callLogObj?.let {
+            CallLogJsonParser.parseCallLog(
+                it,
+                fallbackConversationId = optString("conversationId").takeIf { c -> c.isNotBlank() && c != "null" },
+            )
+        }
+        val messageType = when {
+            rawType.equals("CALL_LOG", ignoreCase = true) && parsedCallLog != null -> MessageType.CALL_LOG
+            rawType.equals("SYSTEM", ignoreCase = true) && parsedCallLog != null -> MessageType.CALL_LOG
+            rawType.equals("SYSTEM", ignoreCase = true) -> MessageType.SYSTEM
+            else -> MessageType.TEXT
+        }
+
         return ChatMessage(
-            id = id,
+            id = if (messageType == MessageType.CALL_LOG && parsedCallLog != null) parsedCallLog.systemMessageId else id,
             senderId = senderId,
             senderName = senderName,
             senderAvatarUrl = senderAvatar,
@@ -526,6 +545,8 @@ class BackendConversationRepository internal constructor(
             status = status,
             attachmentType = attachmentType,
             attachmentSize = attachmentSize,
+            messageType = messageType,
+            callLog = parsedCallLog,
         )
     }
 
